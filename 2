@@ -1,0 +1,157 @@
+import requests
+import json
+from datetime import datetime
+
+# Ваш токен работодателя
+EMPLOYER_TOKEN = "ваш_токен_здесь"
+
+# Базовый URL API HeadHunter
+BASE_URL = "https://api.hh.ru"
+
+# Заголовки для запросов
+headers = {
+    "Authorization": f"Bearer {EMPLOYER_TOKEN}",
+    "HH-User-Agent": "YourApp/1.0 (your@email.com)"
+}
+
+
+def get_employer_vacancies():
+    """Получить список активных вакансий работодателя"""
+    url = f"{BASE_URL}/vacancies/mine"
+    
+    response = requests.get(url, headers=headers)
+    
+    if response.status_code == 200:
+        data = response.json()
+        return data.get('items', [])
+    else:
+        print(f"Ошибка получения вакансий: {response.status_code}")
+        print(response.text)
+        return []
+
+
+def get_negotiations(vacancy_id=None, status=None, page=0, per_page=20):
+    """
+    Получить отклики на вакансии
+    
+    vacancy_id: ID конкретной вакансии (если None, то по всем вакансиям)
+    status: фильтр по статусу (response, invitation, discard и т.д.)
+    """
+    url = f"{BASE_URL}/negotiations"
+    
+    params = {
+        "page": page,
+        "per_page": per_page
+    }
+    
+    if vacancy_id:
+        params["vacancy_id"] = vacancy_id
+    
+    if status:
+        params["status"] = status
+    
+    response = requests.get(url, headers=headers, params=params)
+    
+    if response.status_code == 200:
+        return response.json()
+    else:
+        print(f"Ошибка получения откликов: {response.status_code}")
+        print(response.text)
+        return None
+
+
+def get_negotiation_details(negotiation_id):
+    """Получить подробную информацию об отклике"""
+    url = f"{BASE_URL}/negotiations/{negotiation_id}"
+    
+    response = requests.get(url, headers=headers)
+    
+    if response.status_code == 200:
+        return response.json()
+    else:
+        print(f"Ошибка получения деталей отклика: {response.status_code}")
+        return None
+
+
+def display_negotiations(negotiations_data):
+    """Отобразить информацию об откликах"""
+    if not negotiations_data:
+        print("Нет данных для отображения")
+        return
+    
+    items = negotiations_data.get('items', [])
+    
+    if not items:
+        print("Откликов не найдено")
+        return
+    
+    print(f"\nНайдено откликов: {negotiations_data.get('found', 0)}")
+    print(f"Страница: {negotiations_data.get('page', 0)} из {negotiations_data.get('pages', 0)}")
+    print("-" * 80)
+    
+    for idx, negotiation in enumerate(items, 1):
+        print(f"\n{idx}. Отклик ID: {negotiation.get('id')}")
+        print(f"   Статус: {negotiation.get('state', {}).get('name', 'Неизвестно')}")
+        
+        # Информация о резюме
+        resume = negotiation.get('resume', {})
+        print(f"   Кандидат: {resume.get('first_name', '')} {resume.get('last_name', '')}")
+        print(f"   Должность в резюме: {resume.get('title', 'Не указана')}")
+        
+        # Информация о вакансии
+        vacancy = negotiation.get('vacancy', {})
+        print(f"   Вакансия: {vacancy.get('name', 'Не указана')}")
+        
+        # Дата отклика
+        created = negotiation.get('created_at', '')
+        if created:
+            dt = datetime.fromisoformat(created.replace('Z', '+00:00'))
+            print(f"   Дата отклика: {dt.strftime('%d.%m.%Y %H:%M')}")
+        
+        # Есть ли сообщение
+        if negotiation.get('has_updates'):
+            print("   ⚠️  Есть новые сообщения!")
+        
+        print(f"   Ссылка на резюме: {resume.get('alternate_url', 'Нет ссылки')}")
+
+
+def main():
+    print("=== Просмотр откликов на вакансии HeadHunter ===\n")
+    
+    # 1. Получаем список вакансий
+    print("Получение списка ваших вакансий...")
+    vacancies = get_employer_vacancies()
+    
+    if vacancies:
+        print(f"\nНайдено {len(vacancies)} активных вакансий:")
+        for i, vac in enumerate(vacancies, 1):
+            print(f"{i}. {vac.get('name')} (ID: {vac.get('id')})")
+    
+    # 2. Получаем отклики по всем вакансиям
+    print("\n" + "="*80)
+    print("Получение откликов...")
+    
+    negotiations = get_negotiations(per_page=50)
+    
+    if negotiations:
+        display_negotiations(negotiations)
+        
+        # Если откликов много, можно получить следующие страницы
+        total_pages = negotiations.get('pages', 1)
+        if total_pages > 1:
+            print(f"\n\nДоступно страниц: {total_pages}")
+            print("Для получения следующей страницы используйте параметр page")
+    
+    # 3. Пример: получить детали конкретного отклика
+    items = negotiations.get('items', []) if negotiations else []
+    if items:
+        first_negotiation_id = items[0].get('id')
+        print("\n" + "="*80)
+        print(f"Пример: Детальная информация об отклике {first_negotiation_id}")
+        details = get_negotiation_details(first_negotiation_id)
+        if details:
+            print(json.dumps(details, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
